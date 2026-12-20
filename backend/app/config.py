@@ -37,3 +37,8 @@ class Settings(BaseSettings):
     symptom_schema_path: str = str(PROJECT_ROOT / "ml" / "config" / "pipeline.json")
     cors_origins: list[str] = ["http://localhost:5173"]
     secure_cookies: bool = False
+
+    # Free trial: each click creates a throwaway health-worker account in a sample site.
+    # Turn off in any deployment that holds real patient data.
+    trial_enabled: bool = True
+    trial_site_code: str = "TRIAL"

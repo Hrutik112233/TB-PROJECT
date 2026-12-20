@@ -52,22 +52,40 @@ export interface ActiveRecording {
   cancel: () => void;
 }
 
+// Root-mean-square loudness of a block of samples, scaled to 0..1 for display.
+// Speech and coughs sit well below full scale, so the gain makes small sounds visible.
+export function rmsLevel(samples: Float32Array): number {
+  if (samples.length === 0) return 0;
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
+  const rms = Math.sqrt(sum / samples.length);
+  return Math.min(1, rms * 4);
+}
+
 export interface RecordingOptions {
   onTick?: (elapsedSeconds: number) => void;
   onAutoStop?: (blob: Blob) => void;
+  onLevel?: (level: number) => void;
 }
 
-export async function startRecording(maxSeconds: number, { onTick, onAutoStop }: RecordingOptions = {}): Promise<ActiveRecording> {
+export async function startRecording(
+  maxSeconds: number,
+  { onTick, onAutoStop, onLevel }: RecordingOptions = {},
+): Promise<ActiveRecording> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   const ctx = new AudioContext();
   const source = ctx.createMediaStreamSource(stream);
   const processor = ctx.createScriptProcessor(4096, 1, 1);
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 1024;
   const chunks: Float32Array[] = [];
   processor.onaudioprocess = (event) => {
     chunks.push(new Float32Array(event.inputBuffer.getChannelData(0)));
   };
   source.connect(processor);
+  source.connect(analyser); // analyser only reads the signal; it does not feed the speakers
   processor.connect(ctx.destination);
+  const levelBuffer = new Float32Array(analyser.fftSize);
 
   const started = Date.now();
   let result: Promise<Blob> | null = null;
@@ -78,6 +96,7 @@ export async function startRecording(maxSeconds: number, { onTick, onAutoStop }:
       const rate = ctx.sampleRate;
       window.clearInterval(timer);
       processor.disconnect();
+      analyser.disconnect();
       source.disconnect();
       stream.getTracks().forEach((t) => t.stop());
       result = ctx.close().then(() => encodeWav(mergeChunks(chunks), rate));
@@ -87,6 +106,8 @@ export async function startRecording(maxSeconds: number, { onTick, onAutoStop }:
 
   timer = window.setInterval(() => {
     const elapsed = (Date.now() - started) / 1000;
+    analyser.getFloatTimeDomainData(levelBuffer);
+    onLevel?.(rmsLevel(levelBuffer));
     onTick?.(elapsed);
     if (elapsed >= maxSeconds) {
       finish().then((blob) => onAutoStop?.(blob));

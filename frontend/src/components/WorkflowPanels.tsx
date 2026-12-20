@@ -1,7 +1,10 @@
 import { useState } from "react";
-import { api, ApiError } from "../lib/api";
+import { saveReferral, saveReview } from "../api/encounters";
+import { messageOf } from "../lib/errors";
 import { RECOMMENDATION_LABEL, REFERRAL_LABEL, TEST_TYPE_LABEL } from "../lib/labels";
 import type { Recommendation, ReferralView, ReviewView, TestType } from "../lib/types";
+
+type ReferralBody = Parameters<typeof saveReferral>[1];
 
 interface ReferralProps {
   encounterId: string;
@@ -16,14 +19,14 @@ export function ReferralPanel({ encounterId, referral, canEdit, onChanged }: Ref
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function send(body: Record<string, unknown>) {
+  async function send(body: ReferralBody) {
     setBusy(true);
     setError(null);
     try {
-      await api(`/encounters/${encounterId}/referrals`, { method: "POST", json: body });
+      await saveReferral(encounterId, body);
       onChanged();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not update the referral.");
+      setError(messageOf(err, "Could not update the referral."));
     } finally {
       setBusy(false);
     }
@@ -109,15 +112,10 @@ export function ReviewPanel({ encounterId, modelRecommendation, review, onChange
     setBusy(true);
     setError(null);
     try {
-      await api(`/encounters/${encounterId}/reviews`, {
-        method: "POST",
-        json: decision === "CONFIRM"
-          ? { decision }
-          : { decision, new_recommendation: newRec, note: note.trim() },
-      });
+      await saveReview(encounterId, decision === "CONFIRM" ? { decision } : { decision, new_recommendation: newRec, note: note.trim() });
       onChanged();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not save the review.");
+      setError(messageOf(err, "Could not save the review."));
     } finally {
       setBusy(false);
     }

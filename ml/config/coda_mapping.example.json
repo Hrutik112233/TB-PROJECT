@@ -1,0 +1,16 @@
+{
+  "_note": "Copy to coda_mapping.json and replace every REPLACE_ value with the column name from the CODA TB DREAM data dictionary. Leave a symptom out to mark it unknown for every patient.",
+  "audio_column": "REPLACE_audio_file_column",
+  "columns": {
+    "patient_id": "REPLACE_patient_id_column",
+    "label": "REPLACE_tb_reference_label_column",
+    "split": null,
+    "cough_duration_weeks": "REPLACE_cough_duration_column",
+    "fever": "REPLACE_fever_column",
+    "fever_duration_days": null,
+    "night_sweats": "REPLACE_night_sweats_column",
+    "weight_loss": "REPLACE_weight_loss_column",
+    "chest_pain": "REPLACE_chest_pain_column",
+    "fatigue": "REPLACE_fatigue_column"
+  }
+}

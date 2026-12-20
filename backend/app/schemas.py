@@ -17,6 +17,13 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class RegisterIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=12, max_length=256)
+    full_name: str = Field(min_length=2, max_length=200)
+    site_code: str = Field(min_length=2, max_length=32)
+
+
 class UserCreateIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=12, max_length=256)

@@ -24,3 +24,6 @@ ml/models/candidate-*/
 # Secrets
 .env
 .env.*
+
+# Server logs written by local runs
+*.log

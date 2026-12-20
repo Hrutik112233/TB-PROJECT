@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { api, ApiError } from "../lib/api";
+import { getSymptoms, saveSymptoms } from "../api/encounters";
+import { messageOf } from "../lib/errors";
 import type { SymptomField, SymptomsResponse } from "../lib/types";
+import { ProgressBar } from "./Motion";
 
 type Answers = Record<string, unknown>;
 
@@ -23,12 +25,12 @@ export function SymptomForm({ encounterId, locked, onSaved }: Props) {
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
   useEffect(() => {
-    api<SymptomsResponse>(`/encounters/${encounterId}/symptoms`)
+    getSymptoms(encounterId)
       .then((s) => {
         setSchema(s);
         setAnswers(s.answers ?? {});
       })
-      .catch((err) => setError(err instanceof ApiError ? err.message : "Could not load the questionnaire."));
+      .catch((err) => setError(messageOf(err, "Could not load the questionnaire.")));
   }, [encounterId]);
 
   if (!schema) return <p className="muted">{error ?? "Loading questionnaire…"}</p>;
@@ -40,11 +42,11 @@ export function SymptomForm({ encounterId, locked, onSaved }: Props) {
     setError(null);
     try {
       const body = { answers: Object.fromEntries(Object.entries(answers).filter(([, v]) => v !== undefined)) };
-      await api(`/encounters/${encounterId}/symptoms`, { method: "PUT", json: body });
+      await saveSymptoms(encounterId, body.answers);
       setSavedAt(new Date().toLocaleTimeString());
       onSaved();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not save the answers.");
+      setError(messageOf(err, "Could not save the answers."));
     } finally {
       setSaving(false);
     }
@@ -57,6 +59,8 @@ export function SymptomForm({ encounterId, locked, onSaved }: Props) {
     <section aria-labelledby="symptoms-heading">
       <h2 id="symptoms-heading">Symptoms</h2>
       <p className="muted">Answer every question before submitting. Unanswered questions block submission.</p>
+      <ProgressBar value={visible.length - missing} max={visible.length} label="Questions answered" />
+      <p className="muted small" aria-live="polite">{visible.length - missing} of {visible.length} answered</p>
       {visible.map((field) =>
         field.kind === "bool" ? (
           <fieldset key={field.key} disabled={locked}>

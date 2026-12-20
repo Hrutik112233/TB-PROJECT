@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError } from "../lib/api";
+import { deleteRecording, uploadRecording } from "../api/encounters";
+import { messageOf } from "../lib/errors";
 import { QUALITY_HINT, QUALITY_REASON_LABEL } from "../lib/labels";
 import { startRecording, type ActiveRecording } from "../lib/wav";
+import { LevelMeter } from "./Motion";
 import type { Recording } from "../lib/types";
 
 const MAX_CLIP_SECONDS = 10;
@@ -18,6 +20,7 @@ interface Props {
 export function AudioPanel({ encounterId, recordings, minUsable, maxRecordings, onChanged }: Props) {
   const [recording, setRecording] = useState<ActiveRecording | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [level, setLevel] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [micDenied, setMicDenied] = useState(false);
@@ -34,13 +37,10 @@ export function AudioPanel({ encounterId, recordings, minUsable, maxRecordings, 
     setBusy(true);
     setError(null);
     try {
-      const form = new FormData();
-      form.append("file", blob, filename);
-      form.append("source", source);
-      await api(`/encounters/${encounterId}/recordings`, { method: "POST", form });
+      await uploadRecording(encounterId, blob, filename, source);
       onChanged();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "The clip could not be saved. Try again.");
+      setError(messageOf(err, "The clip could not be saved. Try again."));
     } finally {
       setBusy(false);
     }
@@ -52,12 +52,14 @@ export function AudioPanel({ encounterId, recordings, minUsable, maxRecordings, 
     try {
       const rec = await startRecording(MAX_CLIP_SECONDS, {
         onTick: setElapsed,
+        onLevel: setLevel,
         onAutoStop: (blob) => {
           setRecording(null);
           void upload(blob, `cough-${Date.now()}.wav`, "browser");
         },
       });
       setElapsed(0);
+      setLevel(0);
       setRecording(rec);
     } catch {
       setMicDenied(true);
@@ -74,10 +76,10 @@ export function AudioPanel({ encounterId, recordings, minUsable, maxRecordings, 
   async function remove(id: string) {
     setBusy(true);
     try {
-      await api(`/recordings/${id}`, { method: "DELETE" });
+      await deleteRecording(id);
       onChanged();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not remove the clip.");
+      setError(messageOf(err, "Could not remove the clip."));
     } finally {
       setBusy(false);
     }
@@ -93,6 +95,14 @@ export function AudioPanel({ encounterId, recordings, minUsable, maxRecordings, 
         <strong>{usable}</strong> usable of {minUsable} needed
         {pending > 0 && <span className="muted"> · {pending} being checked</span>}
       </p>
+
+      {recording && (
+        <div className="recording-live" aria-live="off">
+          <span className="rec-dot" aria-hidden="true" />
+          <span className="small">Recording. Speak or cough near the phone.</span>
+          <LevelMeter level={level} />
+        </div>
+      )}
 
       {micDenied && (
         <p className="error" role="alert">

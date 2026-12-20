@@ -1,53 +1,19 @@
-from datetime import timedelta
-
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..audit import record
 from ..config import Settings
-from ..db import as_utc, utcnow
 from ..deps import client_ip, get_current_user, get_db, get_settings
-from ..models import RefreshToken, User
-from ..schemas import LoginIn, user_out
-from ..security import (
-    create_access_token,
-    hash_refresh_token,
-    new_refresh_token,
-    verify_password,
-)
+from ..errors import Locked
+from ..models import User
+from ..schemas import LoginIn, RegisterIn, user_out
+from ..services import auth as auth_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 REFRESH_COOKIE = "tb_refresh"
 REFRESH_PATH = "/api/v1/auth"
 
 
-def _issue_tokens(db: Session, user: User, response: Response, settings: Settings) -> dict:
-    now = utcnow()
-    refresh = new_refresh_token()
-    db.add(RefreshToken(
-        user_id=user.id,
-        token_hash=hash_refresh_token(refresh),
-        expires_at=now + timedelta(hours=settings.refresh_ttl_h),
-    ))
-    response.set_cookie(
-        REFRESH_COOKIE,
-        refresh,
-        max_age=settings.refresh_ttl_h * 3600,
-        httponly=True,
-        secure=settings.secure_cookies,
-        samesite="strict",
-        path=REFRESH_PATH,
-    )
-    access = create_access_token(
-        user_id=user.id,
-        role=user.role,
-        site_id=user.site_id,
-        now=now,
-        ttl_min=settings.access_ttl_min,
-        secret=settings.jwt_secret,
-        algorithm=settings.jwt_algorithm,
-    )
+def _session_body(user: User, access: str, settings: Settings) -> dict:
     return {
         "access_token": access,
         "token_type": "bearer",
@@ -56,39 +22,49 @@ def _issue_tokens(db: Session, user: User, response: Response, settings: Setting
     }
 
 
+def _set_refresh_cookie(response: Response, raw: str, settings: Settings) -> None:
+    response.set_cookie(
+        REFRESH_COOKIE,
+        raw,
+        max_age=settings.refresh_ttl_h * 3600,
+        httponly=True,
+        secure=settings.secure_cookies,
+        samesite="strict",
+        path=REFRESH_PATH,
+    )
+
+
 @router.post("/login")
 def login(body: LoginIn, request: Request, response: Response,
           db: Session = Depends(get_db), settings: Settings = Depends(get_settings)):
-    now = utcnow()
-    user = db.scalar(select(User).where(User.email == body.email.lower()))
-    ip = client_ip(request)
+    try:
+        user, raw = auth_service.authenticate(db, settings, body.email, body.password, client_ip(request))
+    except auth_service.InvalidCredentials as exc:
+        raise HTTPException(401, "invalid credentials") from exc
+    except auth_service.PendingApproval as exc:
+        raise HTTPException(403, "this account is not active. Ask your site administrator to approve it") from exc
+    except Locked as exc:
+        raise HTTPException(423, exc.detail) from exc
+    _set_refresh_cookie(response, raw, settings)
+    return _session_body(user, auth_service.access_token_for(user, settings), settings)
 
-    if user is None or not user.active:
-        record(db, action="login.failure", object_type="user", ip_address=ip,
-               details={"reason": "unknown_or_inactive"})
-        db.commit()
-        raise HTTPException(401, "invalid credentials")
 
-    locked_until = as_utc(user.locked_until)
-    if locked_until and locked_until > now:
-        raise HTTPException(423, "account temporarily locked")
+@router.post("/register", status_code=202)
+def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
+    """Request an account. It stays inactive until a site administrator approves it."""
+    auth_service.request_account(db, email=body.email, password=body.password, full_name=body.full_name,
+                                 site_code=body.site_code, ip=client_ip(request))
+    return {"status": "pending", "message": "Your request was received. An administrator will approve it."}
 
-    if not verify_password(user.password_hash, body.password):
-        user.failed_login_count += 1
-        if user.failed_login_count >= settings.lockout_attempts:
-            user.locked_until = now + timedelta(minutes=settings.lockout_minutes)
-            user.failed_login_count = 0
-        record(db, action="login.failure", object_type="user", object_id=user.id,
-               actor=user, ip_address=ip, details={"reason": "bad_password"})
-        db.commit()
-        raise HTTPException(401, "invalid credentials")
 
-    user.failed_login_count = 0
-    user.locked_until = None
-    record(db, action="login.success", object_type="user", object_id=user.id, actor=user, ip_address=ip)
-    body_out = _issue_tokens(db, user, response, settings)
-    db.commit()
-    return body_out
+@router.post("/trial")
+def trial(request: Request, response: Response,
+          db: Session = Depends(get_db), settings: Settings = Depends(get_settings)):
+    if not settings.trial_enabled:
+        raise HTTPException(404, "not found")
+    user, raw = auth_service.trial_login(db, settings, client_ip(request))
+    _set_refresh_cookie(response, raw, settings)
+    return _session_body(user, auth_service.access_token_for(user, settings), settings)
 
 
 @router.post("/refresh")
@@ -97,29 +73,21 @@ def refresh(response: Response,
             db: Session = Depends(get_db), settings: Settings = Depends(get_settings)):
     if not tb_refresh:
         raise HTTPException(401, "no refresh token")
-    row = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == hash_refresh_token(tb_refresh)))
-    if row is None or row.revoked_at is not None or as_utc(row.expires_at) <= utcnow():
-        raise HTTPException(401, "refresh token invalid")
-    user = db.get(User, row.user_id)
-    if user is None or not user.active:
-        raise HTTPException(401, "account inactive")
-    row.revoked_at = utcnow()  # rotate: each refresh token is single-use
-    body_out = _issue_tokens(db, user, response, settings)
-    db.commit()
-    return body_out
+    try:
+        user, raw = auth_service.rotate(db, settings, tb_refresh)
+    except auth_service.InvalidRefresh as exc:
+        raise HTTPException(401, "refresh token invalid") from exc
+    _set_refresh_cookie(response, raw, settings)
+    return _session_body(user, auth_service.access_token_for(user, settings), settings)
 
 
 @router.post("/logout", status_code=204)
-def logout(response: Response,
-           tb_refresh: str | None = Cookie(default=None),
-           db: Session = Depends(get_db)):
+def logout(tb_refresh: str | None = Cookie(default=None), db: Session = Depends(get_db)):
     if tb_refresh:
-        row = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == hash_refresh_token(tb_refresh)))
-        if row and row.revoked_at is None:
-            row.revoked_at = utcnow()
-            db.commit()
+        auth_service.revoke(db, tb_refresh)
+    response = Response(status_code=204)
     response.delete_cookie(REFRESH_COOKIE, path=REFRESH_PATH)
-    return Response(status_code=204)
+    return response
 
 
 @router.get("/me")

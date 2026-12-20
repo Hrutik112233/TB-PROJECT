@@ -1,16 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, setAccessToken } from "./api";
+import * as authApi from "../api/auth";
+import { setAccessToken } from "./api";
 import type { User } from "./types";
-
-interface SessionResponse {
-  access_token: string;
-  user: User;
-}
 
 interface AuthState {
   user: User | null;
   ready: boolean;
   login: (email: string, password: string) => Promise<void>;
+  startTrial: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -23,11 +20,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Restore the session from the httpOnly refresh cookie on first load.
   useEffect(() => {
     let cancelled = false;
-    api<SessionResponse>("/auth/refresh", { method: "POST" })
-      .then((body) => {
+    authApi
+      .refreshSession()
+      .then((session) => {
         if (cancelled) return;
-        setAccessToken(body.access_token);
-        setUser(body.user);
+        setAccessToken(session.access_token);
+        setUser(session.user);
       })
       .catch(() => {
         if (!cancelled) setUser(null);
@@ -41,21 +39,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
-    const body = await api<SessionResponse>("/auth/login", { method: "POST", json: { email, password } });
-    setAccessToken(body.access_token);
-    setUser(body.user);
+    const session = await authApi.login(email, password);
+    setAccessToken(session.access_token);
+    setUser(session.user);
+  }, []);
+
+  const startTrial = useCallback(async () => {
+    const session = await authApi.startTrial();
+    setAccessToken(session.access_token);
+    setUser(session.user);
   }, []);
 
   const logout = useCallback(async () => {
     try {
-      await api("/auth/logout", { method: "POST" });
+      await authApi.logout();
     } finally {
       setAccessToken(null);
       setUser(null);
     }
   }, []);
 
-  const value = useMemo(() => ({ user, ready, login, logout }), [user, ready, login, logout]);
+  const value = useMemo(
+    () => ({ user, ready, login, startTrial, logout }),
+    [user, ready, login, startTrial, logout],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

@@ -1,15 +1,17 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, ApiError } from "../lib/api";
-import type { Encounter } from "../lib/types";
+import { createEncounter } from "../api/encounters";
+import { messageOf } from "../lib/errors";
+import { SEX_OPTIONS } from "../lib/options";
+
+const todayIso = () => new Date().toISOString().slice(0, 10);
 
 export function NewEncounterPage() {
   const navigate = useNavigate();
-  const today = new Date().toISOString().slice(0, 10);
   const [patientId, setPatientId] = useState("");
   const [age, setAge] = useState("");
   const [sex, setSex] = useState("female");
-  const [date, setDate] = useState(today);
+  const [date, setDate] = useState(todayIso);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -18,13 +20,15 @@ export function NewEncounterPage() {
     setBusy(true);
     setError(null);
     try {
-      const enc = await api<Encounter>("/encounters", {
-        method: "POST",
-        json: { patient_pseudo_id: patientId.trim(), age_years: Number(age), sex, encounter_date: date },
+      const enc = await createEncounter({
+        patient_pseudo_id: patientId.trim(),
+        age_years: Number(age),
+        sex,
+        encounter_date: date,
       });
       navigate(`/encounters/${enc.id}`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not save. Try again.");
+      setError(messageOf(err, "Could not save. Try again."));
     } finally {
       setBusy(false);
     }
@@ -46,10 +50,10 @@ export function NewEncounterPage() {
         <fieldset>
           <legend>Sex</legend>
           <div className="radio-row">
-            {[["female", "Female"], ["male", "Male"], ["other", "Other"], ["unknown", "Prefer not to say"]].map(([v, l]) => (
-              <label key={v}>
-                <input type="radio" name="sex" value={v} checked={sex === v} onChange={() => setSex(v)} />
-                {l}
+            {SEX_OPTIONS.map(([value, text]) => (
+              <label key={value}>
+                <input type="radio" name="sex" value={value} checked={sex === value} onChange={() => setSex(value)} />
+                {text}
               </label>
             ))}
           </div>

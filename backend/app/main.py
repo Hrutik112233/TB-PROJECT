@@ -12,6 +12,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import models  # noqa: F401  (registers tables on Base.metadata)
 from .config import Settings
 from .db import Base, make_engine, make_session_factory
+from .errors import AppError
 from .routers import auth, encounters, recordings, reports, results, users
 from .services.ml_client import MLClient
 from .services.processing import Worker
@@ -80,6 +81,14 @@ def create_app(settings: Settings | None = None, ml: MLClient | None = None,
         response = await call_next(request)
         response.headers["X-Request-ID"] = request.state.request_id
         return response
+
+    @app.exception_handler(AppError)
+    async def domain_error(request: Request, exc: AppError):
+        if isinstance(exc.detail, dict):
+            body = dict(exc.detail)
+            title = body.pop("title", exc.title)
+            return _problem(request, exc.status_code, title, body)
+        return _problem(request, exc.status_code, exc.title, exc.detail)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc: StarletteHTTPException):
