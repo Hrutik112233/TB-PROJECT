@@ -1,0 +1,55 @@
+{
+  "audio": {
+    "target_sample_rate_hz": 16000,
+    "frame_ms": 25,
+    "hop_ms": 10,
+    "max_upload_bytes": 10485760
+  },
+  "quality": {
+    "min_total_s": 3.0,
+    "silence_db": -55.0,
+    "max_silence_ratio": 0.95,
+    "clip_level": 0.99,
+    "max_clip_ratio": 0.01,
+    "noise_floor_percentile": 10,
+    "max_noise_floor_db": -25.0
+  },
+  "denoise": {
+    "n_fft": 512,
+    "noise_frames_percentile": 10,
+    "alpha": 1.5,
+    "gain_floor": 0.1
+  },
+  "segmentation": {
+    "snr_db": 12.0,
+    "merge_gap_ms": 100,
+    "min_segment_ms": 100,
+    "max_segment_ms": 1500
+  },
+  "features": {
+    "n_mels": 64,
+    "n_mfcc": 13
+  },
+  "factors": {
+    "top_n": 5,
+    "strong_share": 0.4,
+    "moderate_share": 0.2
+  },
+  "uncertainty": {
+    "delta": 0.05,
+    "epsilon": 0.1,
+    "min_usable_recordings": 4
+  },
+  "symptoms": {
+    "schema_version": "2026.1",
+    "fields": [
+      { "key": "cough_duration_weeks", "kind": "number", "min": 0, "max": 52, "label": "Cough duration" },
+      { "key": "fever", "kind": "bool", "label": "Fever" },
+      { "key": "fever_duration_days", "kind": "number", "min": 0, "max": 365, "label": "Fever duration", "applies_when": { "fever": true } },
+      { "key": "night_sweats", "kind": "bool", "label": "Night sweats" },
+      { "key": "weight_loss", "kind": "bool", "label": "Weight loss" },
+      { "key": "chest_pain", "kind": "bool", "label": "Chest pain" },
+      { "key": "fatigue", "kind": "bool", "label": "Fatigue" }
+    ]
+  }
+}

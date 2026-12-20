@@ -1,0 +1,26 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+
+# Node
+node_modules/
+dist/
+
+# Local data: patient audio and databases must never be committed (CLAUDE.md)
+backend/data/
+ml/data/
+*.db
+*.wav
+*.mp3
+*.flac
+*.ogg
+
+# Trained artifacts are versioned by name and hash, not by git (CLAUDE.md)
+ml/models/candidate-*/
+
+# Secrets
+.env
+.env.*
